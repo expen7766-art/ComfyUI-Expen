@@ -1,0 +1,3 @@
+# ComfyUI provides torch itself; do not add it here.
+numpy
+Pillow>=10.1.0
