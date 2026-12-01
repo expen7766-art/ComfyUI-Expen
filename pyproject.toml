@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-expen"
-version = "1.0.0"
+version = "1.0.1"
 description = "Quality-of-life workflow tools for ComfyUI: a Run Button that executes a group or branch in one click, an Open Folder button that reveals the last saved image, clear-previews and revert-to-saved, plus tile helpers for tiled upscaling"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -16,3 +16,4 @@ Repository = "https://github.com/expen7766-art/ComfyUI-Expen"
 [tool.comfy]
 PublisherId = "expen"
 DisplayName = "ComfyUI-Expen"
+Icon = "https://raw.githubusercontent.com/expen7766-art/ComfyUI-Expen/main/icon.png"
