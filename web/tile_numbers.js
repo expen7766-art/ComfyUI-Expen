@@ -23,11 +23,6 @@ const fix = (opts) => {
 app.registerExtension({
   name: "Expen.TileNumbers.OpacityRange",
 
-  setup() {
-    // маркер в консоли: если этой строки нет — фронтенд не загрузил файл
-    console.log("[Expen] tile_numbers.js loaded: opacity range forced to", MIN, "-", MAX);
-  },
-
   beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData.name !== "Expen_TileNumbers") return;
 

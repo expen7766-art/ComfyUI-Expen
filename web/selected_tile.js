@@ -41,6 +41,21 @@ const findSource = (node) => {
   return cands[0];
 };
 
+/**
+ * Сколько тайлов сейчас в источнике.
+ * Сначала смотрим отрисованные превью; если их нет (кнопка Clear Previews,
+ * workflow только что открыт), берём количество из последнего результата
+ * выполнения — оно остаётся доступным и без превью.
+ */
+const countOf = (src) => {
+  const imgs = src.imgs ?? src.images;
+  if (Array.isArray(imgs) && imgs.length) return imgs.length;
+
+  const out = app.nodeOutputs?.[String(src.id)] ?? app.nodeOutputs?.[src.id];
+  const files = out?.images;
+  return Array.isArray(files) ? files.length : 0;
+};
+
 // Интервал опроса. 500 мс = максимум полсекунды задержки обновления;
 // после кэширования источника один тик — это пара сравнений полей,
 // так что 500 (и даже 250) мс на CPU практически не влияют.
@@ -74,7 +89,7 @@ app.registerExtension({
     nodeType.prototype.onNodeCreated = function () {
       onCreated?.apply(this, arguments);
       const node = this;
-      node._lastIdx = null;
+      node._lastKey = null;
       node._src = null;
       node._srcGraph = null;
       node._gen = -1;
@@ -101,22 +116,33 @@ app.registerExtension({
           node._src = found;
           node._srcGraph = node.graph;
           node._gen = generation;
-          if (found !== prev) node._lastIdx = null; // другой источник — другой индекс
+          if (found !== prev) node._lastKey = null; // другой источник — другой индекс
           if (!found) return;
         }
         const src = node._src;
         const idx = src.imageIndex;
         if (typeof idx !== "number") {
-          node._lastIdx = null; // сетка (ничего не выбрано)
+          node._lastKey = null; // сетка (ничего не выбрано)
           return;
         }
-        if (idx === node._lastIdx) return;
-        node._lastIdx = idx;
+
+        // Ключ включает количество тайлов: при смене сетки (ресайз, другой
+        // tiles_per_side) батч заменяется целиком, imageIndex остаётся прежним,
+        // и одного индекса для сравнения мало.
+        const count = countOf(src);
+        if (!count) return; // превью ещё не пришли — нечего ограничивать
+
+        // Индекс мог остаться от прошлой сетки, где тайлов было больше.
+        // Без зажима в границы Steudio падает на image_tiles[tile - 1].
+        const clamped = Math.min(Math.max(idx, 0), count - 1);
+        const key = `${clamped}:${count}`;
+        if (key === node._lastKey) return;
+        node._lastKey = key;
 
         const tile = node.widgets?.find((w) => w.name === "tile");
         const start = node.widgets?.find((w) => w.name === "start_number");
         if (!tile) return;
-        tile.value = idx + Number(start?.value ?? 1);
+        tile.value = clamped + Number(start?.value ?? 1);
         tile.callback?.(tile.value);
         node.setDirtyCanvas(true, true);
       }, TICK_MS);

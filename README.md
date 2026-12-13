@@ -1,4 +1,4 @@
-﻿# ComfyUI-Expen
+# ComfyUI-Expen
 
 Custom nodes for ComfyUI that help run and review large multi-stage workflows
 (upscalers, tiling, comparison).
@@ -31,6 +31,33 @@ The frontend parts use a few ComfyUI internals. They are isolated in
 `web/compat.js`. If a ComfyUI update breaks a feature, that file is the only
 one that needs to change. Features that depend on an unavailable internal
 report a message instead of failing silently.
+
+## Tile guard
+
+Tile numbers go stale. A workflow can hold a tile number from a larger grid,
+and the tiler then fails on the first run after the grid shrinks: `IndexError`
+in Steudio, `ValueError` in Hildegard. Nothing on the canvas says which number
+is safe, so the pack settles it at execution time instead.
+
+`tile_guard.py` installs a small wrapper around the tile-consuming nodes of
+**ComfyUI_Steudio** and **42lux-Hildegard-Refiner** when ComfyUI starts. If the
+number handed to such a node is above the tile count of the current run, it is
+lowered to the last valid tile. `0` keeps its meaning of *all tiles* and is
+never touched. The count comes from `dac_data` (`grid_x * grid_y`), which both
+packs provide, so there is nothing to connect and no extra node to add.
+
+The guard is silent by design: it does not change widgets, does not mark the
+workflow modified, and needs no attention. One line in the server console
+records each adjustment:
+
+```
+[ComfyUI-Expen] tile 18 is beyond the 4 tiles of this run, using 4
+```
+
+At startup it prints one line per node it wrapped, for example
+`tile range guard active for Divide_Image_Select`. If a pack is absent or
+changes its node signature, nothing is wrapped and behaviour is exactly as
+before.
 
 ## Platform notes
 

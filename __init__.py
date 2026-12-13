@@ -3,7 +3,7 @@ import os
 import pkgutil
 import traceback
 
-__version__ = "0.1.2"
+__version__ = "1.0.2"
 
 NODE_CLASS_MAPPINGS = {}
 NODE_DISPLAY_NAME_MAPPINGS = {}

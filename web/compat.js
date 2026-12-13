@@ -10,7 +10,7 @@ import { api } from "../../scripts/api.js";
 
 export { app, api };
 
-// ── Graph traversal ──────────────────────────────────────────────────────────
+// ── Graph traversal ──────────────────────────────────────────────
 
 export const rootGraph = () => app.rootGraph ?? app.graph;
 
@@ -39,7 +39,7 @@ export function redraw() {
   try { app.graph?.setDirtyCanvas?.(true, true); } catch {}
 }
 
-// ── Execution events ─────────────────────────────────────────────────────────
+// ── Execution events ─────────────────────────────────────────────
 
 /** Node ids carried by an `executing` / `executed` event (any frontend version). */
 export function eventNodeIds(detail) {
@@ -83,7 +83,7 @@ export function hookQueuePrompt() {
 export const getPromptInfo = (pid) => promptInfo.get(pid) ?? null;
 export const onPromptRegistered = (fn) => promptListeners.add(fn);
 
-// ── UI helpers ───────────────────────────────────────────────────────────────
+// ── UI helpers ───────────────────────────────────────────────────
 
 export function toast(severity, summary, detail) {
   try {
@@ -105,7 +105,7 @@ export async function confirmDialog(title, message) {
   return window.confirm(`${title}\n\n${message}`);
 }
 
-// ── Workflow tabs ────────────────────────────────────────────────────────────
+// ── Workflow tabs ────────────────────────────────────────────────
 
 export function activeWorkflow() {
   try {
@@ -173,7 +173,7 @@ export async function loadIntoWorkflow(data, wf) {
   redraw();
 }
 
-// ── Image previews ───────────────────────────────────────────────────────────
+// ── Image previews ───────────────────────────────────────────────
 
 // Input images are small and losing them is confusing: keep their previews.
 const KEEP_PREVIEW = /^LoadImage/;
@@ -183,10 +183,16 @@ function dropNodeImages(node) {
   if (Array.isArray(node.imgs)) {
     for (const img of node.imgs) { try { img.removeAttribute?.("src"); } catch {} }
   }
-  try { node.imgs = undefined; } catch {}
-  try { node.images = undefined; } catch {}
-  try { node.imageIndex = null; } catch {}
-  try { node.overIndex = null; } catch {}
+
+  // Empty the arrays but keep them arrays. These fields are part of the
+  // frontend's node contract: extensions read `node.images.length` and throw
+  // on undefined. rgthree's Image Comparer kept its slider in a broken state
+  // permanently after being handed undefined here.
+  try { if (Array.isArray(node.imgs)) node.imgs.length = 0; } catch {}
+  try { if (Array.isArray(node.images)) node.images.length = 0; } catch {}
+
+  // imageIndex / overIndex are navigation state, not image data. Resetting
+  // them used to break the compare slider while clearing nothing extra.
   return had;
 }
 
@@ -238,7 +244,7 @@ export function clearAllPreviews() {
   return cleared;
 }
 
-// ── Graph collections ────────────────────────────────────────────────────────
+// ── Graph collections ────────────────────────────────────────────
 // Public names first; the underscore names are the fallback for older frontends.
 
 export const allNodes = (graph = app.graph) => graphNodes(graph);
