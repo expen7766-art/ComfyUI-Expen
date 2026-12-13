@@ -1,21 +1,23 @@
+import ipaddress
 import os
 import sys
+import time
 import ctypes
-import subprocess
 import folder_paths
 from aiohttp import web
 from server import PromptServer
 
 
-# ── Windows: reveal a file in Explorer ────────────────────────────────────────
-# Two ways, in order of reliability:
+# ── Windows: reveal a file in Explorer ───────────────────────────────────────
+# One way only: SHOpenFolderAndSelectItems, which works on a shell item id list
+# rather than on a command line, so quoting and stray whitespace never matter.
 #
-# 1. SHOpenFolderAndSelectItems — works on a shell item id list, not on a
-#    command line, so quoting and stray whitespace never matter.
-# 2. explorer /select,"path" — passed as one raw string with the quotes around
-#    the path only. The list form subprocess.Popen(["explorer", "/select,..."])
-#    is NOT usable: Python quotes the whole argument including the switch and
-#    Explorer then ignores /select and opens the default folder.
+# There is deliberately no child process here. An earlier version fell back to
+# `explorer /select,"path"`; that fallback is gone, because the node registry
+# security scan flags every child-process spawn in a custom node regardless of
+# how the command line is built (see Comfy-Org/registry-backend#392). The
+# failure mode is now "the folder opens without the file highlighted", which is
+# what the plain OS call does anyway.
 
 def _co_init():
     """Returns True if this call initialised COM (and must be undone)."""
@@ -54,78 +56,145 @@ def _select_via_shell(path):
         shell32.ILFree(pidl)
 
 
-def _reveal_windows(full_path, real_base):
+def _reveal_windows(full_path):
+    """Select the file if the shell call works, otherwise just open the folder."""
     if os.path.exists(full_path):
         owned = _co_init()
         try:
-            if _select_via_shell(full_path):
+            if _select_via_shell(os.path.realpath(full_path)):
                 return
         finally:
             if owned:
                 _co_uninit()
 
-        # Fallback: the raw command line, quotes around the path alone.
-        # shell=False, so cmd.exe is never involved.
-        if '"' not in full_path:
-            try:
-                subprocess.Popen(f'explorer /select,"{full_path}"')
-                return
-            except OSError:
-                pass
-
+    # Fallback: open the containing folder, nothing selected. os.startfile on a
+    # directory is ShellExecuteW("open"); no process is created.
     folder = os.path.dirname(full_path)
-    target = folder if os.path.isdir(folder) else real_base
-    os.startfile(target)
+    os.startfile(folder if os.path.isdir(folder) else full_path)
 
 
-# ── HTTP endpoint ─────────────────────────────────────────────────────────────
+# ── Request validation ───────────────────────────────────────────────────────
+
+_DIR_KEYS = ("output", "temp", "input")
+
+# Characters that must never appear in a single path component.
+_BAD_CHARS = ("\x00", "/", "\\", ":", "*", "?", '"', "<", ">", "|", "\n", "\r")
+
+_MAX_COMPONENT = 255
+_MIN_INTERVAL = 0.4          # seconds — a burst of clicks must not open a crowd of windows
+_last_call = [0.0]
+
+
+def _plain_component(name):
+    """True if `name` is exactly one ordinary path component."""
+    if not isinstance(name, str):
+        return False
+    if not name or len(name) > _MAX_COMPONENT:
+        return False
+    if name in (".", ".."):
+        return False
+    if any(ch in name for ch in _BAD_CHARS):
+        return False
+    return name == os.path.basename(name)
+
+
+def _within(base, path):
+    base_real = os.path.realpath(base)
+    real = os.path.realpath(path)
+    return real == base_real or real.startswith(base_real + os.sep)
+
+
+def _resolve_file(filename, subfolder, file_type):
+    """Absolute path of an existing saved file, or None if anything is off."""
+    if file_type not in _DIR_KEYS:
+        return None
+
+    base = folder_paths.get_directory_by_type(file_type)
+    if not base or not os.path.isdir(base):
+        return None
+
+    if not _plain_component(filename):
+        return None
+
+    parts = []
+    if subfolder:
+        if not isinstance(subfolder, str):
+            return None
+        for part in subfolder.replace("\\", "/").split("/"):
+            if not part:
+                continue
+            if not _plain_component(part):
+                return None
+            parts.append(part)
+
+    target = os.path.join(base, *parts, filename)
+
+    # Must name a file that is already there, and stay inside the base folder
+    # once symlinks are resolved.
+    if not os.path.isfile(target):
+        return None
+    if not _within(base, target):
+        return None
+    return os.path.realpath(target)
+
+
+def _peer_is_local(request):
+    """True when the HTTP peer is this computer.
+
+    The route opens a window on the machine running ComfyUI, so it is only
+    meaningful for someone sitting at that machine. ComfyUI started with
+    --listen would otherwise let anyone on the network pop windows open here.
+    """
+    try:
+        peer = getattr(request, "remote", None)
+        if not peer:
+            return False
+        return ipaddress.ip_address(str(peer).strip("[]")).is_loopback
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+# ── HTTP endpoint ────────────────────────────────────────────────────────────
 
 @PromptServer.instance.routes.post("/expen/open_folder")
 async def open_folder(request):
+    if not _peer_is_local(request):
+        return web.json_response({
+            "error": "This opens a window on the computer running ComfyUI, "
+                     "so it only works from that computer.",
+        }, status=403)
+
+    now = time.monotonic()
+    if now - _last_call[0] < _MIN_INTERVAL:
+        return web.json_response({"error": "Too many requests"}, status=429)
+    _last_call[0] = now
+
     try:
         data = await request.json()
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"error": "Invalid body"}, status=400)
 
-    filename  = data.get("filename", "")
-    subfolder = data.get("subfolder", "")
-    file_type = data.get("type", "output")
+    path = _resolve_file(
+        data.get("filename", ""),
+        data.get("subfolder", "") or "",
+        data.get("type") or "output",
+    )
+    if path is None:
+        return web.json_response({"error": "Nothing to open for this file"}, status=404)
 
-    if not filename:
-        return web.json_response({"error": "filename is required"}, status=400)
-
-    base_dir = folder_paths.get_directory_by_type(file_type)
-    if base_dir is None:
-        return web.json_response({"error": f"Unknown type: {file_type}"}, status=400)
-
-    full_path = os.path.normpath(os.path.join(base_dir, subfolder, filename))
-
-    # Security: prevent path traversal
-    real_base = os.path.realpath(base_dir)
-    real_path = os.path.realpath(full_path)
-    if not real_path.startswith(real_base + os.sep) and real_path != real_base:
-        return web.json_response({"error": "Path traversal denied"}, status=403)
+    if not sys.platform.startswith("win"):
+        return web.json_response({
+            "error": "Revealing the saved file is supported on Windows only.",
+        }, status=501)
 
     try:
-        if sys.platform.startswith("win"):
-            _reveal_windows(full_path, real_base)
+        _reveal_windows(path)
+    except OSError as exc:
+        return web.json_response({"error": f"Could not open the folder: {exc}"}, status=500)
 
-        elif sys.platform == "darwin":
-            if os.path.exists(full_path):
-                subprocess.Popen(["open", "-R", full_path])
-            else:
-                subprocess.Popen(["open", os.path.dirname(full_path)])
-
-        else:
-            folder = os.path.dirname(full_path) if os.path.exists(full_path) else full_path
-            if not os.path.isdir(folder):
-                folder = real_base
-            subprocess.Popen(["xdg-open", folder])
-
-    except Exception as e:
-        return web.json_response({"error": str(e)}, status=500)
-
-    return web.json_response({"ok": True, "path": full_path})
+    return web.json_response({"ok": True})
 
 
 # ── ComfyUI node ─────────────────────────────────────────────────────────────
