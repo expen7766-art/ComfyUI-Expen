@@ -1,13 +1,13 @@
 import { app } from "../../scripts/app.js";
 
-// Tile Numbers: жёстко фиксируем диапазон ползунка opacity.
+// Tile Numbers: hard-pin the range of the opacity slider.
 //
-// Зачем это здесь, если min/max уже заданы в INPUT_TYPES (python):
-//   1. ComfyUI кэширует object_info в браузере — после обновления пака
-//      фронтенд может продолжать держать старую схему с min=0.05;
-//   2. если в custom_nodes лежат две копии пака, побеждает не та, что вы правили;
-//   3. сам LiteGraph иногда сохраняет options виджета при загрузке воркфлоу.
-// Правка options на уже созданном виджете обходит всё это.
+// Why this is needed when min/max are already declared in INPUT_TYPES (python):
+//   1. ComfyUI caches object_info in the browser - after updating the pack the
+//      frontend may keep the old schema with min=0.05;
+//   2. if two copies of the pack sit in custom_nodes, the one that wins may not be the one you edited;
+//   3. LiteGraph itself sometimes persists widget options when a workflow loads.
+// Patching options on an already-created widget sidesteps all of the above.
 
 const MIN = 0;
 const MAX = 1;
@@ -26,23 +26,23 @@ app.registerExtension({
   beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData.name !== "Expen_TileNumbers") return;
 
-    // схема ноды — правим до того, как из неё начнут строиться виджеты
+    // node schema - patch it before widgets are built from it
     const required = nodeData.input?.required;
     const optional = nodeData.input?.optional;
     fix(required?.opacity?.[1]);
     fix(optional?.opacity?.[1]);
 
-    // ...и повторно на живом виджете, уже после его создания
+    // ...and again on the live widget, after it has been created
     const onCreated = nodeType.prototype.onNodeCreated;
     nodeType.prototype.onNodeCreated = function () {
       onCreated?.apply(this, arguments);
       const w = this.widgets?.find((x) => x.name === "opacity");
       if (!w) return;
       fix(w.options);
-      if (w.options.min !== MIN) w.options.min = MIN; // options может быть заморожен
+      if (w.options.min !== MIN) w.options.min = MIN; // options may be frozen
     };
 
-    // загрузка/перезагрузка воркфлоу тоже пересобирает виджеты
+    // loading/reloading a workflow also rebuilds the widgets
     const configure = nodeType.prototype.configure;
     nodeType.prototype.configure = function () {
       const r = configure?.apply(this, arguments);

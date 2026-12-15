@@ -30,13 +30,13 @@ def _first(v):
 
 
 def _draw_number(arr, number, size_percent, opacity, blend="Difference", border=0, color="#00FF00"):
-    """arr: uint8 [H,W,3]. Рисует номер тайла и (опционально) чёрную рамку."""
+    """arr: uint8 [H,W,3]. Draws the tile number and (optionally) a black border."""
     h, w, _ = arr.shape
     text = str(number)
 
     b_px = min(int(border), h // 2, w // 2)
     if opacity <= 0:
-        # номера выключены — остаётся только рамка, если она задана
+        # numbers disabled - only the border is applied, if requested
         if b_px > 0:
             arr[:b_px, :, :] = 0
             arr[-b_px:, :, :] = 0
@@ -50,12 +50,12 @@ def _draw_number(arr, number, size_percent, opacity, blend="Difference", border=
     b = pd.textbbox((0, 0), text, font=ref)
     ref_h = max(1, b[3] - b[1])
 
-    # высота цифр = size_percent % от меньшей стороны тайла
+    # digit height = size_percent % of the tile's shorter side
     size = 200 * (min(w, h) * size_percent / 100.0) / ref_h
     font = _font(size)
     b = pd.textbbox((0, 0), text, font=font)
     tw, th = b[2] - b[0], b[3] - b[1]
-    # если многозначное число не влезает по ширине, уменьшаем
+    # shrink multi-digit numbers that would overflow the width
     if tw > w * 0.92:
         font = _font(size * (w * 0.92) / tw)
         b = pd.textbbox((0, 0), text, font=font)
@@ -72,20 +72,20 @@ def _draw_number(arr, number, size_percent, opacity, blend="Difference", border=
         rgb = np.array(_parse_color(color), np.float32).reshape(1, 1, 3)
         out = a32 * (1 - m) + rgb * m
     elif blend == "Difference":
-        # как в Photoshop: белый слой в режиме «Разница» = инверсия пикселей под цифрой
+        # same as Photoshop: a white layer in Difference mode inverts the pixels under the digits
         out = a32 * (1 - m) + (255.0 - a32) * m
     else:
         mean = a32.reshape(-1, 3).mean(axis=0)
         inv = 255.0 - mean
         inv_lum = 0.299 * inv[0] + 0.587 * inv[1] + 0.114 * inv[2]
-        if 90 < inv_lum < 165:  # инверсия серого почти не видна: берём чёрный/белый
+        if 90 < inv_lum < 165:  # inverted mid-grey is barely visible: fall back to black/white
             mean_lum = 0.299 * mean[0] + 0.587 * mean[1] + 0.114 * mean[2]
             inv = np.zeros(3, np.float32) if mean_lum >= 128 else np.full(3, 255.0, np.float32)
         out = a32 * (1 - m) + inv.reshape(1, 1, 3) * m
 
     out = np.clip(out, 0, 255).astype(np.uint8)
 
-    if b_px > 0:  # чёрная рамка по краю тайла (внутрь)
+    if b_px > 0:  # black border inset along the tile edge
         out[:b_px, :, :] = 0
         out[-b_px:, :, :] = 0
         out[:, :b_px, :] = 0
@@ -128,8 +128,8 @@ class ExpenTileNumbers:
 
         batch = torch.cat([t if t.dim() == 4 else t.unsqueeze(0) for t in tiles], dim=0)
 
-        # opacity=0 и рамка не задана — номера не нужны: отдаём тайлы как есть,
-        # без конвертации в uint8 (не теряем точность и не тратим время)
+        # opacity=0 and no border - nothing to draw: return tiles untouched,
+        # without converting to uint8 (no precision loss, no wasted time)
         if opacity <= 0.0 and border_px <= 0:
             return (batch,)
 

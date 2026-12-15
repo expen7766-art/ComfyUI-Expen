@@ -42,7 +42,7 @@ const downstreamOutputs = (start) => {
   return result;
 };
 
-// возвращает { label, nodes } или { error }
+// returns { label, nodes } or { error }
 const resolve = (btnNode) => {
   const w = btnNode.widgets?.find((x) => x.name === "target");
   const t = (w?.value || "").trim();

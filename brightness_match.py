@@ -42,12 +42,12 @@ def _gauss_blur(t, sigma):
 
 
 def _delta(y_out, y_ref, mode, radius_pct):
-    """Поправка яркости: [1,1,H,W] (или скаляр для Global)."""
+    """Brightness correction: [1,1,H,W] (or a scalar in Global mode)."""
     if mode == "Global (whole tile)":
         return y_ref.mean() - y_out.mean()
 
     h, w = y_out.shape[-2:]
-    s = max(1, min(h, w) // 128)  # считаем на уменьшенной копии: быстро
+    s = max(1, min(h, w) // 128)  # computed on a downscaled copy: much faster
     if s > 1:
         size = (max(1, h // s), max(1, w // s))
         a = F.interpolate(y_out, size=size, mode="area")
@@ -91,7 +91,7 @@ class ExpenTileBrightnessMatch:
         if len(refs) != len(tiles):
             raise ValueError(
                 f"Tile Brightness Match: tiles={len(tiles)}, reference={len(refs)} - "
-                "количество тайлов должно совпадать"
+                "tile and reference counts must match"
             )
 
         out = []

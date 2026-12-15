@@ -22,7 +22,7 @@ SHAPES = ["Match image ratio", "Square 1:1"]
 
 
 def _plan(w, h, tw, th, f):
-    """Точная копия расчёта Hildegard Plan / Steudio (min_scale_factor = 1.0)."""
+    """Exact port of the Hildegard Plan / Steudio calculation (min_scale_factor = 1.0)."""
     ox = int(f * tw)
     oy = int(f * th)
     if w <= h:
@@ -89,17 +89,17 @@ class ExpenTileSize:
         q = TILERS.get(tiler, 16)
         short = min(w, h)
 
-        # размер тайла по короткой стороне (кратно q, вверх)
+        # tile size along the short side (rounded up to a multiple of q)
         s = math.ceil(Fraction(short) / (n - (n - 1) * f) / q) * q
 
         if tile_shape == "Square 1:1":
             tw = th = s
         else:
-            # длинная сторона по пропорции картинки
+            # long side derived from the image aspect ratio
             tw = math.ceil(Fraction(s * w, short) / q) * q
             th = math.ceil(Fraction(s * h, short) / q) * q
 
-        # точный расчёт того, что сделает тайлер
+        # exact reproduction of what the tiler will do
         uw, uh, gx, gy = _plan(w, h, tw, th, float(f))
 
         fw = uw * scale

@@ -3,14 +3,14 @@ import os
 import pkgutil
 import traceback
 
-__version__ = "1.0.3"
+__version__ = "1.0.2"
 
 NODE_CLASS_MAPPINGS = {}
 NODE_DISPLAY_NAME_MAPPINGS = {}
 WEB_DIRECTORY = "./web"
 
-# РџСѓС‚СЊ РїРµС‡Р°С‚Р°РµС‚СЃСЏ РІ Р»РѕРі РїСЂРё СЃС‚Р°СЂС‚Рµ: РµСЃР»Рё РїСЂР°РІРєРё РІ С„Р°Р№Р»Рµ "РЅРµ РїСЂРёРјРµРЅСЏСЋС‚СЃСЏ",
-# РїРµСЂРІС‹Рј РґРµР»РѕРј РЅР°РґРѕ СѓР±РµРґРёС‚СЊСЃСЏ, С‡С‚Рѕ СЃРµСЂРІРµСЂ РіСЂСѓР·РёС‚ РёРјРµРЅРЅРѕ СЌС‚Сѓ РїР°РїРєСѓ.
+# The path is logged on startup: if edits to a file "do not take effect",
+# the first thing to check is that the server loads this exact folder.
 print(f"[ComfyUI-Expen] v{__version__} loaded from {os.path.dirname(os.path.abspath(__file__))}")
 
 for _, name, _ in pkgutil.iter_modules(__path__):

@@ -42,10 +42,10 @@ const findSource = (node) => {
 };
 
 /**
- * Сколько тайлов сейчас в источнике.
- * Сначала смотрим отрисованные превью; если их нет (кнопка Clear Previews,
- * workflow только что открыт), берём количество из последнего результата
- * выполнения — оно остаётся доступным и без превью.
+ * How many tiles are currently available from the source.
+ * First we look at the rendered previews; if there are none (Clear Previews pressed,
+ * workflow only just opened), we take the count from the last execution result -
+ * that stays available even without previews.
  */
 const countOf = (src) => {
   const imgs = src.imgs ?? src.images;
@@ -56,14 +56,14 @@ const countOf = (src) => {
   return Array.isArray(files) ? files.length : 0;
 };
 
-// Интервал опроса. 500 мс = максимум полсекунды задержки обновления;
-// после кэширования источника один тик — это пара сравнений полей,
-// так что 500 (и даже 250) мс на CPU практически не влияют.
+// Poll interval. 500 ms = half a second of worst-case update lag;
+// once the source is cached, one tick is just a couple of field comparisons,
+// so 500 (or even 250) ms costs practically nothing on the CPU.
 const TICK_MS = 500;
 
-// findSource() перебирает все ноды и группы — на большом графе это десятки
-// микросекунд, но зачем их платить дважды в секунду. Граф меняется редко,
-// поэтому держим найденный источник и сбрасываем кэш по событиям графа.
+// findSource() walks every node and group - on a large graph that is tens of
+// microseconds, but why pay it twice a second. The graph rarely changes,
+// so we keep the resolved source and invalidate the cache on graph events.
 let generation = 0;
 const bump = () => { generation++; };
 
@@ -95,7 +95,7 @@ app.registerExtension({
       node._gen = -1;
       hookGraph();
 
-      // ручная правка source должна сбросить кэш источника
+      // manually editing source must invalidate the source cache
       const srcW = node.widgets?.find((w) => w.name === "source");
       if (srcW) {
         const cb = srcW.callback;
@@ -108,7 +108,7 @@ app.registerExtension({
       node._timer = setInterval(() => {
         if (!node.graph || document.hidden) return;
 
-        // источник переразбираем только когда граф реально менялся
+        // re-resolve the source only when the graph actually changed
         const prev = node._src;
         if (!prev || node._gen !== generation || node._srcGraph !== node.graph || !prev.graph) {
           hookGraph();
@@ -116,24 +116,24 @@ app.registerExtension({
           node._src = found;
           node._srcGraph = node.graph;
           node._gen = generation;
-          if (found !== prev) node._lastKey = null; // другой источник — другой индекс
+          if (found !== prev) node._lastKey = null; // different source - different index
           if (!found) return;
         }
         const src = node._src;
         const idx = src.imageIndex;
         if (typeof idx !== "number") {
-          node._lastKey = null; // сетка (ничего не выбрано)
+          node._lastKey = null; // grid (nothing selected)
           return;
         }
 
-        // Ключ включает количество тайлов: при смене сетки (ресайз, другой
-        // tiles_per_side) батч заменяется целиком, imageIndex остаётся прежним,
-        // и одного индекса для сравнения мало.
+        // The key includes the tile count: when the grid changes (resize, different
+        // tiles_per_side) the batch is replaced wholesale, imageIndex stays the same,
+        // and a single index is not enough to compare.
         const count = countOf(src);
-        if (!count) return; // превью ещё не пришли — нечего ограничивать
+        if (!count) return; // previews not in yet - nothing to clamp against
 
-        // Индекс мог остаться от прошлой сетки, где тайлов было больше.
-        // Без зажима в границы Steudio падает на image_tiles[tile - 1].
+        // The index may be left over from a previous grid that had more tiles.
+        // Without clamping to the bounds Steudio crashes on image_tiles[tile - 1].
         const clamped = Math.min(Math.max(idx, 0), count - 1);
         const key = `${clamped}:${count}`;
         if (key === node._lastKey) return;
